@@ -1,3 +1,4 @@
+import type { Timestamp } from '../lib/cache-handlers/types'
 import type { ResponseCacheOwner } from '../lib/route-cache-key'
 import type { OutgoingHttpHeaders } from 'http'
 import type RenderResult from '../render-result'
@@ -265,6 +266,13 @@ export interface SetIncrementalFetchCacheContext {
 export interface SetIncrementalResponseCacheHandlerContext {
   fetchCache?: false
   cacheControl?: CacheControl
+
+  /**
+   * The monotonic time the render that produced this entry started, on the
+   * same clock `areTagsExpired` compares against. A render that started
+   * before a tag was invalidated must not be stored as fresh after it.
+   */
+  renderStartedAt?: Timestamp
 
   /**
    * True if the route is enabled for PPR.

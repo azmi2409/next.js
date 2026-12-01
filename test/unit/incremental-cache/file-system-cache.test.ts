@@ -626,3 +626,114 @@ describe('FileSystemCache route-scoped build seeds', () => {
     await expect(fs.stat(`${join(serverDistDir, key)}.html`)).rejects.toThrow()
   })
 })
+
+describe('FileSystemCache route entries stamped at render start', () => {
+  async function writeRouteEntry(
+    serverDistDir: string,
+    tag: string,
+    renderStartedAt: number,
+    html: string
+  ) {
+    const cache = new FileSystemCache({
+      _requestHeaders: {},
+      flushToDisk: true,
+      fs: nodeFs,
+      serverDistDir,
+      revalidatedTags: [],
+      maxMemoryCacheSize: 0,
+    })
+    const key = getRouteCacheKey('/settings', {
+      kind: RouteKind.APP_PAGE,
+      sourceRoute: '/settings/page',
+    })
+    await cache.set(
+      key,
+      {
+        kind: CachedRouteKind.APP_PAGE,
+        html,
+        rscData: Buffer.from('settings RSC payload'),
+        postponed: undefined,
+        headers: { 'x-next-cache-tags': tag },
+        status: 200,
+        segmentData: undefined,
+      },
+      {
+        isFallback: false,
+        isRoutePPREnabled: false,
+        renderStartedAt,
+      }
+    )
+    return key
+  }
+
+  function readCache(serverDistDir: string) {
+    return new FileSystemCache({
+      _requestHeaders: {},
+      flushToDisk: true,
+      fs: nodeFs,
+      serverDistDir,
+      revalidatedTags: [],
+      maxMemoryCacheSize: 0,
+    })
+  }
+
+  it('drops a route entry whose render started before its tag was invalidated', async () => {
+    const serverDistDir = await fs.mkdtemp(
+      join(tmpdir(), 'next-render-start-stale-')
+    )
+    try {
+      const tag = 'render-start-stale-settings'
+      const renderStartedAt =
+        Math.floor(performance.timeOrigin + performance.now()) - 5000
+
+      // The tag is invalidated after the render started but before it was stored.
+      await readCache(serverDistDir).revalidateTag(tag)
+
+      const key = await writeRouteEntry(
+        serverDistDir,
+        tag,
+        renderStartedAt,
+        '<p>stale settings</p>'
+      )
+
+      expect(
+        await readCache(serverDistDir).get(key, {
+          kind: IncrementalCacheKind.APP_PAGE,
+          isFallback: false,
+        })
+      ).toBeNull()
+    } finally {
+      await fs.rm(serverDistDir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a route entry whose render started after its tag was invalidated', async () => {
+    const serverDistDir = await fs.mkdtemp(
+      join(tmpdir(), 'next-render-start-fresh-')
+    )
+    try {
+      const tag = 'render-start-fresh-settings'
+      await readCache(serverDistDir).revalidateTag(tag)
+      const renderStartedAt = Math.floor(
+        performance.timeOrigin + performance.now()
+      )
+      const key = await writeRouteEntry(
+        serverDistDir,
+        tag,
+        renderStartedAt,
+        '<p>fresh settings</p>'
+      )
+
+      expect(
+        (
+          await readCache(serverDistDir).get(key, {
+            kind: IncrementalCacheKind.APP_PAGE,
+            isFallback: false,
+          })
+        )?.value
+      ).toMatchObject({ html: '<p>fresh settings</p>' })
+    } finally {
+      await fs.rm(serverDistDir, { recursive: true, force: true })
+    }
+  })
+})
