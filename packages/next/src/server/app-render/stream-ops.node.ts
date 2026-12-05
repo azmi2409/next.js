@@ -28,6 +28,7 @@ import {
   createRuntimePrefetchTransformStream,
   CLOSE_TAG,
   nodeToWebByteStream,
+  encodeTextChunk,
 } from '../stream-utils/node-web-streams-helper'
 import { indexOfUint8Array } from '../stream-utils/uint8array-helpers'
 import { ENCODED_TAGS } from '../stream-utils/encoded-tags'
@@ -560,13 +561,26 @@ export function renderToNodeFlightStream(
   // the request signal, which can outlive it.
   const { signal, ...renderOptions } = opts ?? {}
 
-  // React writes long rows as strings and its Node reader parses them as
-  // written. A byte-mode stream would encode them, so this one is object mode.
+  // React writes long rows as strings, but its Node reader cannot parse a
+  // string chunk that follows a zero-length binary row: the binary row's
+  // header leaves the row parser mid-row, and the string chunk is then read
+  // as that row's payload ("Binary RSC chunks cannot be encoded as
+  // strings"). An empty typed array next to a long row hits this (see
+  // #102866): React's server drops the empty binary payload, so the row
+  // never completes before the long string row arrives. Encode strings to
+  // bytes so the reader only ever sees binary chunks, which it parses
+  // correctly for every row type. The stream stays in object mode so
+  // downstream tees keep their chunk batching behavior.
   const pt = new Transform({
     objectMode: true,
     transform(chunk: string | Uint8Array, _encoding, callback) {
       // TODO: We can remove this if React starts escaping lone surrogates.
-      callback(null, typeof chunk === 'string' ? chunk.toWellFormed() : chunk)
+      callback(
+        null,
+        typeof chunk === 'string'
+          ? encodeTextChunk(chunk.toWellFormed())
+          : chunk
+      )
     },
   })
   const pipeable = ComponentMod.renderToPipeableStream!(
