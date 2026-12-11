@@ -240,6 +240,23 @@ describe('getNamedRouteRegex', () => {
     `)
   })
 
+  it('should handle an optional catch-all with a prefix when includePrefix is set', () => {
+    const regex = getNamedRouteRegex('/a/pre[[...x]]', {
+      prefixRouteKeys: true,
+      includePrefix: true,
+    })
+
+    expect(regex.re.test('/a/pre')).toBe(true)
+    expect(regex.re.test('/a/prefoo')).toBe(true)
+    expect(regex.re.test('/a/pre/foo/bar')).toBe(true)
+    expect(regex.re.test('/a/other')).toBe(false)
+    expect(regex.groups.x).toEqual({
+      pos: 1,
+      repeat: true,
+      optional: true,
+    })
+  })
+
   it('should not remove extra parts in front of the param segments', () => {
     const regex = getNamedRouteRegex(
       '/[locale]/about.segments/$dname$d[name].segment.rsc',

@@ -120,8 +120,10 @@ function getParametrizedRoute(
       let s = repeat ? (optional ? '(?:/(.+?))?' : '/(.+?)') : '/([^/]+?)'
 
       // Remove the leading slash if includePrefix already added it.
+      // The optional catch-all pattern starts with the group, so the
+      // slash to drop is the one inside it.
       if (includePrefix && paramMatches[1]) {
-        s = s.substring(1)
+        s = repeat && optional ? '(?:(.+?))?' : s.substring(1)
       }
 
       segments.push(s)
